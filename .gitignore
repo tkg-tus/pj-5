@@ -32,3 +32,16 @@ dist/
 .DS_Store
 .vscode/
 .idea/
+
+
+# 学習結果・評価・人手評価のデータ（大きい、または個人の回答なので入れない）
+runs_*/
+eval_*/
+demo_models_*/
+demo_videos/
+plots/
+ja_game_videos*.csv
+ja_pool_review.csv
+candidates_review.csv
+questions_*.json
+votes_*.csv
