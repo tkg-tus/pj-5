@@ -12,6 +12,9 @@ finetune/train_head.py ― 人手評価の順位（票）で、ベースモデ�
       ランダムな仮の票。学習に使っていない問題で良くなってしまったら、どこかがおかしい
   （同じ）--votes votes_tune_r1.csv votes_tune_r2.csv ...
       本物の票で学習する
+  python finetune/train_head.py --questions questions_tune.json questions_eval.json --votes "votes_*.csv" \
+      --l2sp 10 --val_frac 0.2 --name final --models ...
+      tune と eval の全問題で学習する（デモ用。設定は交差検証の主な結果と同じ）
   → runs_ft/{--name}/head_ft.pt（predict.py の --ft で読む形）と report.json
 
 入力:
@@ -41,7 +44,7 @@ MODS = ["visual", "audio", "text"]
 def parse_args():
     p = argparse.ArgumentParser()
     p.add_argument("--check", action="store_true")
-    p.add_argument("--questions", default=None)
+    p.add_argument("--questions", nargs="*", default=[])  # 問題ファイル（複数可。例：questions_tune.json questions_eval.json）
     p.add_argument("--votes", nargs="*", default=[])
     p.add_argument("--fake_votes", type=int, default=0)  # 仮の票の人数（1問あたり）。0なら本物の票を使う
     p.add_argument("--fake_random", action="store_true")  # 仮の票を、gt_score と関係ないランダムな順位にする
@@ -176,13 +179,6 @@ def fit(head, log_tau, opt, train, val, init_weight, args):
     with torch.no_grad(): 
         log_tau.copy_(mtau)
     return ans
-                
-
-
-
-
-
-    raise NotImplementedError("★5 fit")
 
 
 # ======================================================================
@@ -201,28 +197,43 @@ def evaluate(head, log_tau, data, args):
 # ======================================================================
 # データの準備（ここは書き換えなくてよい）
 # ======================================================================
-def load_questions(path):
-    with open(path, encoding="utf-8") as f:
-        q = json.load(f)
-    return q["clip_sec"], q["questions"]
+def load_questions(paths):
+    """複数の問題ファイルをまとめる。key = 「問題セット名:問題番号」（tune と eval で問題番号がかぶるため）"""
+    if isinstance(paths, str):
+        paths = [paths]
+    qs, clip = [], None
+    for p in paths:
+        with open(p, encoding="utf-8") as f:
+            d = json.load(f)
+        clip = clip or d["clip_sec"]
+        if d["clip_sec"] != clip:
+            raise SystemExit("問題ファイルごとに区間の長さが違う")
+        for q in d["questions"]:
+            qs.append({**q, "key": f"{d['set_id']}:{q['question_id']}", "set": d["set_id"]})
+    return clip, qs
 
 
 def load_votes(paths, questions):
-    """CSV → [(問題の番号, 順位（候補の番号を1位から順に）), ...]"""
-    index = {q["question_id"]: i for i, q in enumerate(questions)}
+    """CSV → [(問題の番号, 順位（候補の番号を1位から順に）), ...]。set_id と問題番号で照らし合わせる"""
+    index = {q["key"]: i for i, q in enumerate(questions)}
     slot_of = [{c["source"]: k for k, c in enumerate(q["candidates"])} for q in questions]
     groups = defaultdict(list)
     for p in paths:
         with open(p, encoding="utf-8-sig") as f:
             for r in csv.DictReader(f):
-                if r.get("status", "answered") != "answered" or r["question_id"] not in index:
+                if r.get("status", "answered") != "answered":
                     continue
-                groups[(r["rater_id"], r["question_id"])].append(r)
+                key = f"{r['set_id']}:{r['question_id']}"
+                if key not in index:  # 答え直し用のセット（tune_redo など）は元のセットとして扱う
+                    key = f"{r['set_id'].split('_')[0]}:{r['question_id']}"
+                if key in index:
+                    groups[(r["rater_id"], key)].append(r)
     out = []
-    for (_, qid), rows in groups.items():
-        i = index[qid]
+    for (rater, key), rows in groups.items():
         if sorted(int(r["rank"]) for r in rows) != [1, 2, 3]:
+            print(f"  順位がそろっていないので使わない: {rater} {key}")
             continue
+        i = index[key]
         rows = sorted(rows, key=lambda r: int(r["rank"]))
         out.append((i, [slot_of[i][r["source"]] for r in rows]))
     return out
@@ -396,7 +407,7 @@ def main():
                                 args.mosu_dir, random.Random(args.seed))
         kind = "仮の票（ランダム）" if args.fake_random else f"仮の票（gt_score、温度 {args.fake_tau}）"
     else:
-        paths = [p for pat in args.votes for p in glob.glob(pat)]
+        paths = sorted({p for pat in args.votes for p in glob.glob(pat)})  # 同じファイルを2回読まない
         if not paths:
             raise SystemExit("--votes の CSV が見つからない")
         votes = load_votes(paths, questions)
