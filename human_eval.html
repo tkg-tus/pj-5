@@ -73,7 +73,10 @@
       <strong>回答のしかた</strong>
       <ul class="notes" id="instructions"></ul>
     </div>
-    <div class="row"><button class="primary" id="startBtn" disabled>開始</button></div>
+    <div class="row">
+      <button class="primary" id="startBtn" disabled>開始</button>
+      <button id="clearBtn">このブラウザに保存した回答をすべて消す</button>
+    </div>
   </section>
 
   <!-- 問題画面 -->
@@ -186,6 +189,12 @@ $("qfile").addEventListener("change", async e => {
   updateStartBtn();
 });
 
+$("clearBtn").onclick = () => {
+  if (!confirm("このブラウザに保存した回答をすべて消します。ダウンロード済みの CSV は消えません。よろしいですか？")) return;
+  try { Object.keys(localStorage).filter(k => k.startsWith("he:")).forEach(k => localStorage.removeItem(k)); } catch (e) {}
+  location.reload();
+};
+
 (function showResume() {
   const last = store.get(LAST_KEY);
   const s = last && store.get(sessionKey(last.setId, last.rater));
@@ -195,9 +204,15 @@ $("qfile").addEventListener("change", async e => {
   $("resumeBtn").onclick = () => begin(s);
 })();
 
+// 問題ファイルの中身の目印（問題・動画・候補の開始秒）。作り直したファイルでは変わる
+const fingerprint = qs => JSON.stringify(qs.map(q => [q.question_id, q.video_id, q.candidates.map(c => [c.source, c.start_sec])]));
+
 $("startBtn").onclick = () => {
   const rater = $("rater").value.trim();
-  const saved = store.get(sessionKey(loaded.set_id, rater));
+  let saved = store.get(sessionKey(loaded.set_id, rater));
+  if (saved && fingerprint(saved.questions) !== fingerprint(loaded.questions)) {
+    saved = null;  // 作り直す前の問題ファイルの回答は使わない（最初から始める）
+  }
   const s = saved || {
     rater, setId: loaded.set_id, clip: loaded.clip_sec || 15, questions: loaded.questions,
     order: shuffled(loaded.questions.map(q => q.question_id), `${loaded.set_id}|${rater}|order`), answers: {},
