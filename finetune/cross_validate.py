@@ -8,6 +8,8 @@ finetune/cross_validate.py ― 調整用と評価用の問題をまとめて、�
       --models runs_x/gru_visual_seed0 runs_x/gru_audio_seed0 runs_x/transformer_text_seed0 \
       --l2sp 10 --name cv1
   動作確認だけなら --fake_votes 5（MoSu の gt_score から作った仮の票。本物の票は読まない）
+  --split fixed を付けると、交差検証ではなく「調整用（tune）で学習し、評価用（eval）で評価する」を1回だけ行う
+  （もともとの計画どおりの評価。採点のしかたと出力の形は交差検証と同じ）
 
 やること:
   1. 問題をまとめる（問題番号は「tune:q01」「eval:q01」のように問題セットの名前を付けて区別する）
@@ -47,6 +49,9 @@ def parse_args():
     p.add_argument("--models", nargs="+", required=True)
     p.add_argument("--weights", nargs="*", default=[])  # 統合の重み（例：visual=2 audio=1 text=1）。指定なしなら全部1
     p.add_argument("--folds", type=int, default=5)
+    p.add_argument("--split", choices=["cv", "fixed"], default="cv")  # cv：交差検証、fixed：tune で学習して eval で評価
+    p.add_argument("--train_set", default="tune")  # --split fixed で学習に使う問題セットの名前
+    p.add_argument("--test_set", default="eval")  # --split fixed で評価に使う問題セットの名前
     p.add_argument("--val_frac", type=float, default=0.2)  # 学習用の中で、早期終了に使う確認用の割合
     p.add_argument("--second_weight", type=float, default=1.0)
     p.add_argument("--l2sp", type=float, default=10.0)
@@ -190,8 +195,16 @@ def main():
     print(f"問題 {len(questions)}問（答えがある問題 {len(used)}問）："
           + "、".join(f"{s} {sum(questions[i]['set'] == s for i in used)}問" for s in sorted({q['set'] for q in questions})))
 
-    folds = make_folds([questions[i] for i in used], args.folds, args.seed)
-    folds = [[used[j] for j in f] for f in folds]
+    if args.split == "fixed":
+        folds = [[i for i in used if questions[i]["set"] == args.test_set]]
+        train_only = [i for i in used if questions[i]["set"] == args.train_set]
+        if not folds[0] or not train_only:
+            raise SystemExit(f"--split fixed：学習用（{args.train_set}）か評価用（{args.test_set}）の問題がない")
+        used = sorted(train_only + folds[0])  # どちらでもない問題セットは使わない
+        print(f"調整用（{args.train_set}）{len(train_only)}問で学習し、評価用（{args.test_set}）{len(folds[0])}問で評価する")
+    else:
+        folds = make_folds([questions[i] for i in used], args.folds, args.seed)
+        folds = [[used[j] for j in f] for f in folds]
     for k, f in enumerate(folds):
         print(f"  グループ{k + 1}: {len(f)}問 " + str(dict(Counter(questions[i]['genre'] for i in f))))
 
