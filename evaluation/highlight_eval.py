@@ -174,8 +174,8 @@ def make_labels(args: argparse.Namespace) -> None:
                 continue
             n = math.ceil(duration)
             if args.gt_mode == "per_second":
-                # MoSu の gt_score は特徴量と同じ長さで、metadata の duration（整数）より1秒長いことがある
-                if len(scores) not in (n, n + 1):
+                # MoSu の gt_score は特徴量と同じ長さで、metadata の duration（整数）と1秒ずれることがある
+                if len(scores) not in (n - 1, n, n + 1):
                     raise ValueError(f"{vid}: gt_score長={len(scores)}, ceil(duration)={n}。1秒単位ではない可能性。--gt-mode uniformを使う前に仕様確認")
                 second_scores = scores
             else:
