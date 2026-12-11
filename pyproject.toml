@@ -12,6 +12,9 @@ dependencies = [
     "matplotlib",
     "scipy>=1.18.1",
     "pandas>=3.1.0",
+    "transformers>=5.27.0",
+    "openai-whisper>=20250625",
+    "pillow>=13.0.0",
 ]
 
 [tool.uv.sources]
