@@ -1,32 +1,234 @@
 <!doctype html>
 <html lang="ja">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>見どころ切り抜き</title>
-  <style>
-    body { font-family: system-ui, sans-serif; max-width: 960px; margin: 0 auto; padding: 16px; background: #fafafa; color: #222; }
-    section { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
-    .placeholder { height: 160px; display: grid; place-items: center; background: #f0f0f0; border-radius: 6px; color: #888; }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>動画ハイライト確認ツール</title>
+<style>
+:root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#20242b;background:#f5f6f8}
+*{box-sizing:border-box}body{margin:0;padding:24px}main{max-width:1180px;margin:auto}
+h1{font-size:1.65rem;margin:0 0 8px}h2{font-size:1.15rem;margin:0 0 14px}
+p{line-height:1.6}.muted{color:#68717d;font-size:.92rem}
+.panel{background:white;border:1px solid #e0e4e9;border-radius:12px;padding:18px;margin:16px 0}
+.controls{display:flex;gap:12px;flex-wrap:wrap;align-items:end}
+label{display:block;font-weight:600;font-size:.9rem;margin-bottom:6px}
+input[type=file],select,button{font:inherit}
+input[type=file]{max-width:100%}select{padding:9px;border:1px solid #cbd1d8;border-radius:8px;min-width:230px;background:white}
+button{border:0;border-radius:8px;padding:9px 14px;background:#245bb5;color:white;cursor:pointer}
+button.secondary{background:#e9edf3;color:#253044}button:disabled{opacity:.45;cursor:not-allowed}
+.status{padding:10px 12px;background:#eef3fb;border-radius:8px;margin-top:12px;white-space:pre-wrap}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.video-wrap{background:#111;border-radius:10px;overflow:hidden;min-height:190px;display:flex;align-items:center;justify-content:center}
+video,iframe{width:100%;aspect-ratio:16/9;display:block;background:#111;border:0}
+.placeholder{color:#d4d8df;padding:30px;text-align:center}
+.chart-wrap{width:100%;overflow:hidden}
+canvas{width:100%;height:340px;display:block;cursor:crosshair}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:.9rem;margin:8px 0}
+.dot{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:6px}
+.clip-list{display:grid;gap:9px}
+.clip{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px;border:1px solid #e3e7ec;border-radius:8px}
+.clip small{display:block;color:#69727d;margin-top:3px}
+.badge{font-size:.78rem;background:#eef1f5;border-radius:20px;padding:3px 8px}
+.kv{display:flex;gap:20px;flex-wrap:wrap;color:#4d5662;font-size:.9rem}
+@media(max-width:760px){body{padding:12px}.grid{grid-template-columns:1fr}.panel{padding:14px}canvas{height:280px}}
+</style>
 </head>
 <body>
-  <h1>見どころ切り抜き</h1>
+<main>
+  <h1>動画ハイライト確認ツール</h1>
+  <p class="muted">Python側で生成したJSONと動画を読み込み、スコア・切り抜き区間・調整前後の結果を確認します。</p>
 
-  <section>
-    <h2>1. 動画を選ぶ</h2>
-    <input type="file" accept="video/*" disabled>
-    <p>（未実装）</p>
+  <section class="panel">
+    <h2>1. 結果データを読み込む</h2>
+    <div class="controls">
+      <div>
+        <label for="folder">結果一式のフォルダ（JSON・動画を含む）</label>
+        <input id="folder" type="file" webkitdirectory directory multiple>
+      </div>
+      <div>
+        <label for="videoSelect">動画 ID</label>
+        <select id="videoSelect" disabled><option>先にフォルダを選択してください</option></select>
+      </div>
+    </div>
+    <div class="status" id="status">フォルダを選択してください。例：results/ の中に sample001__base.json、sample001__ft.json、videos/sample001.mp4 がある構成です。</div>
   </section>
 
-  <section>
-    <h2>2. 見どころスコア</h2>
-    <div class="placeholder">1秒ごとのスコアのグラフ（未実装）</div>
+  <section class="panel">
+    <h2>2. スコアの比較</h2>
+    <div class="kv" id="meta"></div>
+    <div class="legend">
+      <span><i class="dot" style="background:#2563eb"></i>調整前（base）</span>
+      <span><i class="dot" style="background:#e07820"></i>調整後（ft）</span>
+    </div>
+    <div class="chart-wrap"><canvas id="chart" width="1100" height="340" aria-label="スコア比較グラフ"></canvas></div>
+    <p class="muted">グラフをクリックすると、その時刻へ動画を移動します。base と ft のスコアは各ファイル内で個別に 0〜1 に正規化されているため、主に山の位置や形を比較してください。</p>
   </section>
 
-  <section>
-    <h2>3. 切り抜いたクリップ</h2>
-    <div class="placeholder">クリップの一覧（未実装）</div>
+  <section class="panel">
+    <h2>3. 動画・切り抜き区間</h2>
+    <div class="grid">
+      <div>
+        <h2>動画再生</h2>
+        <div class="video-wrap" id="player"><div class="placeholder">フォルダを読み込むと動画が表示されます</div></div>
+        <p class="muted" id="videoInfo">動画未選択</p>
+      </div>
+      <div>
+        <h2>切り抜き区間（JSONの clips を使用）</h2>
+        <div class="controls" style="margin-bottom:10px">
+          <label for="clipMode">表示する区間</label>
+          <select id="clipMode"><option value="base">調整前（base）</option><option value="ft">調整後（ft）</option></select>
+        </div>
+        <div class="clip-list" id="clips"><p class="muted">JSONを読み込むと区間が表示されます。</p></div>
+      </div>
+    </div>
   </section>
+
+  <section class="panel">
+    <h2>4. 調整前・調整後の情報</h2>
+    <div class="grid">
+      <div><strong>調整前（base）</strong><div id="baseInfo" class="muted">未読込</div></div>
+      <div><strong>調整後（ft）</strong><div id="ftInfo" class="muted">未読込</div></div>
+    </div>
+  </section>
+</main>
+<script>
+const folderInput=document.getElementById('folder');
+const videoSelect=document.getElementById('videoSelect');
+const statusEl=document.getElementById('status');
+const clipMode=document.getElementById('clipMode');
+let fileMap=new Map(), records=new Map(), currentId=null, baseData=null, ftData=null;
+let localVideo=null, youtubeFrame=null, stopAt=null, activeObjectUrl=null;
+
+function setStatus(s){statusEl.textContent=s}
+function validData(d,label){
+  if(!d || typeof d!=='object') throw new Error(label+' のJSONがオブジェクトではありません');
+  for(const k of ['video_id','duration_sec','scores','clips']) if(!(k in d)) throw new Error(label+' に '+k+' がありません');
+  if(!Array.isArray(d.scores)||!Array.isArray(d.clips)) throw new Error(label+' の scores または clips が配列ではありません');
+  return d;
+}
+function relPath(f){return (f.webkitRelativePath||f.name).split('/').slice(1).join('/')}
+folderInput.addEventListener('change',async()=>{
+  fileMap.clear();records.clear();baseData=ftData=null;currentId=null;
+  const files=[...folderInput.files];
+  if(!files.length){setStatus('ファイルが選択されていません');return}
+  for(const f of files){fileMap.set(relPath(f),f);fileMap.set(f.name,f)}
+  const jsonFiles=files.filter(f=>f.name.endsWith('__base.json')||f.name.endsWith('__ft.json'));
+  for(const f of jsonFiles){
+    try{
+      const d=JSON.parse(await f.text());
+      const id=String(d.video_id||f.name.replace(/__(base|ft)\.json$/,''));
+      if(!records.has(id))records.set(id,{});
+      records.get(id)[f.name.endsWith('__base.json')?'base':'ft']=d;
+    }catch(e){console.warn('JSON読込失敗',f.name,e)}
+  }
+  const ids=[...records.keys()].sort();
+  videoSelect.innerHTML='';
+  if(!ids.length){videoSelect.disabled=true;setStatus('フォルダ内に *__base.json または *__ft.json が見つかりませんでした。');return}
+  for(const id of ids){const o=document.createElement('option');o.value=id;o.textContent=id;videoSelect.append(o)}
+  videoSelect.disabled=false;videoSelect.value=ids[0];loadRecord(ids[0]);
+  setStatus(`${files.length} 個のファイルを確認しました。${ids.length} 件の動画IDを検出しました。`);
+});
+videoSelect.addEventListener('change',()=>loadRecord(videoSelect.value));
+clipMode.addEventListener('change',renderClips);
+
+function loadRecord(id){
+  currentId=id;const pair=records.get(id)||{};
+  try{baseData=pair.base?validData(pair.base,'base'):null;ftData=pair.ft?validData(pair.ft,'ft'):null}
+  catch(e){setStatus(e.message);return}
+  if(!baseData&&!ftData){setStatus('読み込めるJSONがありません');return}
+  renderMeta();drawChart();renderClips();renderInfo();loadVideo();
+  const missing=[];if(!baseData)missing.push('base');if(!ftData)missing.push('ft');
+  setStatus(`${id} を読み込みました。`+(missing.length?'不足しているJSON：'+missing.join(', '):'base / ft の両方を読み込みました。'));
+}
+function renderMeta(){
+  const d=baseData||ftData;
+  document.getElementById('meta').textContent=`video_id: ${d.video_id}　|　長さ: ${d.duration_sec} 秒　|　base: ${baseData?'あり':'なし'}　|　ft: ${ftData?'あり':'なし'}`;
+}
+function renderInfo(){
+  function info(d){if(!d)return 'JSONなし';return `モデル: ${d.model?.name??'不明'}<br>調整済み: ${d.model?.finetuned?'はい':'いいえ'}<br>modalities: ${(d.model?.modalities||[]).join(', ')||'不明'}<br>clip_sec: ${d.clip_sec??'不明'} 秒<br>scores: ${d.scores.length} 個<br>clips: ${d.clips.length} 件`}
+  document.getElementById('baseInfo').innerHTML=info(baseData);
+  document.getElementById('ftInfo').innerHTML=info(ftData);
+}
+function drawChart(){
+  const c=document.getElementById('chart'),ctx=c.getContext('2d');
+  const w=c.width,h=c.height,p={l:55,r:20,t:20,b:42};
+  ctx.clearRect(0,0,w,h);ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);
+  const d=baseData||ftData,n=Math.max(baseData?.scores.length||0,ftData?.scores.length||0,1);
+  const maxX=Math.max(Number(d?.duration_sec)||n,n);
+  const x=t=>p.l+(t/maxX)*(w-p.l-p.r), y=v=>h-p.b-Math.max(0,Math.min(1,Number(v)||0))*(h-p.t-p.b);
+  ctx.strokeStyle='#e7eaf0';ctx.lineWidth=1;ctx.fillStyle='#596270';ctx.font='12px sans-serif';
+  for(let i=0;i<=5;i++){const v=i/5,yy=y(v);ctx.beginPath();ctx.moveTo(p.l,yy);ctx.lineTo(w-p.r,yy);ctx.stroke();ctx.fillText(v.toFixed(1),14,yy+4)}
+  const steps=5;for(let i=0;i<=steps;i++){const t=maxX*i/steps,xx=x(t);ctx.beginPath();ctx.moveTo(xx,p.t);ctx.lineTo(xx,h-p.b);ctx.stroke();ctx.fillText(t.toFixed(0),xx-8,h-15)}
+  ctx.fillStyle='#394150';ctx.fillText('スコア',p.l,13);ctx.fillText('時間（秒）',w-90,h-5);
+  function line(data,color){
+    if(!data?.scores?.length)return;
+    ctx.beginPath();ctx.strokeStyle=color;ctx.lineWidth=2;
+    data.scores.forEach((v,i)=>{const xx=x(i+.5),yy=y(v);if(i===0)ctx.moveTo(xx,yy);else ctx.lineTo(xx,yy)});
+    ctx.stroke();
+  }
+  line(baseData,'#2563eb');line(ftData,'#e07820');
+  c.dataset.maxX=maxX;c.dataset.left=p.l;c.dataset.right=w-p.r;
+}
+document.getElementById('chart').addEventListener('click',e=>{
+  const c=e.currentTarget,rect=c.getBoundingClientRect(),scaleX=c.width/rect.width;
+  const px=(e.clientX-rect.left)*scaleX, maxX=Number(c.dataset.maxX)||1;
+  const t=Math.max(0,Math.min(maxX,(px-Number(c.dataset.left||55))/(Number(c.dataset.right||1080)-Number(c.dataset.left||55))*maxX));
+  seekTo(t);
+});
+function renderClips(){
+  const d=clipMode.value==='base'?baseData:ftData,root=document.getElementById('clips');root.innerHTML='';
+  if(!d){root.innerHTML='<p class="muted">選択した側のJSONがありません。</p>';return}
+  if(!d.clips.length){root.innerHTML='<p class="muted">clips は空です。</p>';return}
+  d.clips.forEach((clip,i)=>{
+    const row=document.createElement('div');row.className='clip';
+    const info=document.createElement('div');
+    const rank=clip.rank??i+1,start=Number(clip.start_sec),end=Number(clip.end_sec);
+    info.innerHTML=`<strong>順位 ${rank}：${formatTime(start)} – ${formatTime(end)}</strong><small>長さ ${(end-start).toFixed(2)} 秒　|　score: ${Number(clip.score).toFixed(3)}</small>`;
+    const btn=document.createElement('button');btn.textContent='この区間を再生';btn.addEventListener('click',()=>playClip(start,end));
+    row.append(info,btn);root.append(row);
+  });
+}
+function formatTime(s){if(!Number.isFinite(s))return '--:--';const m=Math.floor(s/60),sec=s-m*60;return `${String(m).padStart(2,'0')}:${sec.toFixed(2).padStart(5,'0')}`}
+function findVideo(d){
+  if(!d?.video_file)return null;
+  const wanted=d.video_file.replaceAll('\\','/').replace(/^\.?\//,'');
+  if(fileMap.has(wanted))return fileMap.get(wanted);
+  const suffix='/'+wanted;
+  for(const [path,f] of fileMap)if(path===wanted||path.endsWith(suffix)||f.name===wanted.split('/').pop())return f;
+  return null;
+}
+function loadVideo(){
+  const d=baseData||ftData,player=document.getElementById('player');
+  stopAt=null;localVideo=null;youtubeFrame=null;
+  if(activeObjectUrl){URL.revokeObjectURL(activeObjectUrl);activeObjectUrl=null}
+  player.innerHTML='';
+  if(d.youtube_id){
+    const iframe=document.createElement('iframe');iframe.allow='accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';iframe.allowFullscreen=true;
+    iframe.src=`https://www.youtube.com/embed/${encodeURIComponent(d.youtube_id)}?enablejsapi=1&rel=0`;
+    player.append(iframe);youtubeFrame=iframe;
+    document.getElementById('videoInfo').textContent='YouTube動画：区間再生時は start / end を指定して埋め込み再生します。';
+  }else{
+    const f=findVideo(d);
+    if(!f){player.innerHTML='<div class="placeholder">video_file に対応する動画がフォルダ内に見つかりません。<br>JSONと動画を含むフォルダを選択してください。</div>';document.getElementById('videoInfo').textContent=`video_file: ${d.video_file||'(未指定)'}`;return}
+    activeObjectUrl=URL.createObjectURL(f);
+    const v=document.createElement('video');v.controls=true;v.preload='metadata';v.src=activeObjectUrl;player.append(v);localVideo=v;
+    v.addEventListener('timeupdate',()=>{if(stopAt!==null&&v.currentTime>=stopAt){v.pause();v.currentTime=stopAt;stopAt=null}});
+    document.getElementById('videoInfo').textContent=`video_file: ${d.video_file}`;
+  }
+}
+function seekTo(t){
+  if(localVideo){stopAt=null;localVideo.currentTime=t}
+  else if(youtubeFrame){youtubeFrame.contentWindow.postMessage(JSON.stringify({event:'command',func:'seekTo',args:[t,true]}),'https://www.youtube.com')}
+}
+function playClip(start,end){
+  if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start)return;
+  if(localVideo){stopAt=end;localVideo.currentTime=start;localVideo.play().catch(()=>{})}
+  else if(youtubeFrame){
+    const d=baseData||ftData;
+    const id=d.youtube_id;
+    youtubeFrame.src=`https://www.youtube.com/embed/${encodeURIComponent(id)}?autoplay=1&start=${Math.floor(start)}&end=${Math.ceil(end)}&rel=0`;
+  }else setStatus('動画が読み込まれていません。');
+}
+</script>
 </body>
 </html>
